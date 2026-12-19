@@ -92,7 +92,7 @@ func _build_ui() -> void:
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(status_label)
 	var help := Label.new()
-	help.text = "Desktop test: WASD move • Mouse look • E grab/release • F attack"
+	help.text = "VR: push controller hands against floors and walls to move • Grip to grab • Desktop: WASD / E grab / F attack"
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(help)
 	round_hud = Label.new()
@@ -133,6 +133,7 @@ func _build_world() -> void:
 			var map_instance := map_scene.instantiate()
 			map_instance.name = "BackroomsMap"
 			world_root.add_child(map_instance)
+			_add_map_collisions(map_instance)
 			map_loaded = true
 			status_label.text = "Backrooms map loaded."
 	if not map_loaded:
@@ -147,6 +148,20 @@ func _build_world() -> void:
 	for p in [Vector3(0, 0, -4), Vector3(4, 0, -7), Vector3(-4, 0, -8)]:
 		_make_survivor(p)
 	_build_local_player()
+
+func _add_map_collisions(node: Node) -> void:
+	# Imported GLB meshes do not always contain physics shapes.
+	# Generate static triangle collision so hands can push against the map.
+	if node is MeshInstance3D and node.mesh:
+		var has_static_collision := false
+		for child in node.get_children():
+			if child is StaticBody3D:
+				has_static_collision = true
+				break
+		if not has_static_collision:
+			(node as MeshInstance3D).create_trimesh_collision()
+	for child in node.get_children():
+		_add_map_collisions(child)
 
 func _make_box(label: String, pos: Vector3, size: Vector3, color: Color) -> void:
 	var body := StaticBody3D.new()
