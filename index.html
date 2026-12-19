@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>BE THE MONSTER — WebXR</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;color:#fff;font:16px system-ui}
+#hud{position:fixed;z-index:2;top:12px;left:12px;max-width:300px;padding:12px;background:#10131dcc;border:1px solid #59616c;border-radius:12px}
+#hud strong{font-size:20px;letter-spacing:1px}
+#status{font-size:13px;color:#cbd5e1;margin-top:6px}
+#hint{font-size:12px;color:#aab5c4;margin-top:8px}
+#stick{position:fixed;z-index:3;left:22px;bottom:24px;width:120px;height:120px;border-radius:50%;background:#ffffff22;border:2px solid #ffffff55;touch-action:none;display:none}
+#nub{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#ffffff99}
+#attack{position:fixed;z-index:3;right:22px;bottom:34px;width:82px;height:82px;border-radius:50%;border:2px solid #ffffff88;background:#9d2020cc;color:white;font-weight:bold;display:none}
+#error{color:#ff9d9d}
+</style>
+</head>
+<body>
+<div id="hud"><strong>BE THE MONSTER</strong><div id="status">Loading Backrooms…</div><div id="hint">Quest: press ENTER VR. Push your controller hands against walls and floors to move. Grip to grab.</div></div>
+<div id="stick"><div id="nub"></div></div><button id="attack">ATTACK</button>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import {GLTFLoader} from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js';
+import {VRButton} from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/webxr/VRButton.js';
+
+const status=document.querySelector('#status');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x24251b);
+scene.fog=new THREE.Fog(0x24251b,18,65);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.05,150);
+const rig=new THREE.Group(); rig.position.set(0,0,5); rig.add(camera); scene.add(rig); camera.position.set(0,1.6,0);
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight); renderer.xr.enabled=true; renderer.xr.setReferenceSpaceType('local-floor'); document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xcbd2bd,0x393022,1.5));
+const sun=new THREE.DirectionalLight(0xffedc5,1.1); sun.position.set(-4,9,3); scene.add(sun);
+document.body.appendChild(VRButton.createButton(renderer));
+const loader=new GLTFLoader(); const colliders=[]; let mapReady=false;
+loader.load('./maps/original_backrooms.glb',g=>{const map=g.scene; map.scale.setScalar(1); scene.add(map); map.updateMatrixWorld(true); map.traverse(o=>{if(o.isMesh){o.updateWorldMatrix(true,false);const b=new THREE.Box3().setFromObject(o);if(!b.isEmpty())colliders.push({mesh:o,box:b});o.material && (o.material.roughness=1);}});mapReady=true;status.textContent='Backrooms loaded. Enter VR to play.';},undefined,e=>{status.innerHTML='<span id="error">Could not load Backrooms map. Check that GitHub Pages is enabled.</span>';});
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(100,100),new THREE.MeshStandardMaterial({color:0x555044,roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.05;scene.add(floor);
+const hands=[];
+for(let i=0;i<2;i++){const c=renderer.xr.getController(i);scene.add(c);const hand=new THREE.Mesh(new THREE.SphereGeometry(.12,12,8),new THREE.MeshStandardMaterial({color:0x28c8ff,emissive:0x06384a}));c.add(hand);hands.push({controller:c,prev:new THREE.Vector3(),ready:false,grabbing:false});c.addEventListener('squeezestart',()=>grabNearest());c.addEventListener('squeezeend',()=>releaseGrab());}
+let grabbed=null;
+const dummies=[];
+for(const p of [[0,0,-4],[3,0,-7],[-3,0,-8]]){const g=new THREE.Group();g.position.set(...p);const body=new THREE.Mesh(new THREE.CapsuleGeometry(.32,1,4,8),new THREE.MeshStandardMaterial({color:0x2785b5}));body.position.y=.85;g.add(body);scene.add(g);dummies.push(g);}
+function grabNearest(){let best=null,dist=2.2;const h=new THREE.Vector3();for(const x of hands){x.controller.getWorldPosition(h);for(const d of dummies){const q=d.position.distanceTo(h);if(q<dist){dist=q;best=d;}}}if(best){grabbed=best;status.textContent='Survivor grabbed. Release grip to let go.';}}
+function releaseGrab(){if(grabbed){grabbed=null;status.textContent='Released.';}}
+function attack(){if(grabbed){scene.remove(grabbed);const i=dummies.indexOf(grabbed);if(i>=0)dummies.splice(i,1);grabbed=null;status.textContent='Takedown! (prototype effect)';}else status.textContent='Get close and grip a survivor first.';}
+document.querySelector('#attack').addEventListener('click',attack);
+const keys={};addEventListener('keydown',e=>keys[e.code]=true);addEventListener('keyup',e=>keys[e.code]=false);
+let joy={x:0,y:0};const stick=document.querySelector('#stick'),nub=document.querySelector('#nub');let active=false;
+function joyMove(e){const r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),m=Math.min(42,Math.hypot(dx,dy)),a=Math.atan2(dy,dx);joy.x=Math.cos(a)*m/42;joy.y=Math.sin(a)*m/42;nub.style.transform='translate('+joy.x*35+'px,'+joy.y*35+'px)';}
+stick.addEventListener('pointerdown',e=>{active=true;stick.setPointerCapture(e.pointerId);joyMove(e);});stick.addEventListener('pointermove',e=>{if(active)joyMove(e);});stick.addEventListener('pointerup',()=>{active=false;joy={x:0,y:0};nub.style.transform='';});
+function handTouches(pos){const s=new THREE.Sphere(pos,.16);for(const c of colliders){if(c.box.intersectsSphere(s))return true;}return pos.y<.18;}
+let velocity=new THREE.Vector3();const clock=new THREE.Clock();
+function tick(){const dt=Math.min(clock.getDelta(),.04);if(!renderer.xr.isPresenting){const f=new THREE.Vector3();camera.getWorldDirection(f);f.y=0;f.normalize();const r=new THREE.Vector3().crossVectors(f,new THREE.Vector3(0,1,0)).normalize();const move=new THREE.Vector3();if(keys.KeyW)move.add(f);if(keys.KeyS)move.sub(f);if(keys.KeyD)move.add(r);if(keys.KeyA)move.sub(r);move.x+=joy.x;move.z+=joy.y;if(move.lengthSq())rig.position.addScaledVector(move.normalize(),dt*3.5);stick.style.display='block';document.querySelector('#attack').style.display='block';}else{stick.style.display='none';document.querySelector('#attack').style.display='none';let push=new THREE.Vector3();for(const h of hands){const p=new THREE.Vector3();h.controller.getWorldPosition(p);if(h.ready&&handTouches(p))push.add(h.prev.clone().sub(p));h.prev.copy(p);h.ready=true;}if(push.lengthSq()>0){velocity.addScaledVector(push,Math.min(1/dt,30));}velocity.y-=9.8*dt;velocity.multiplyScalar(.985);if(velocity.length()>8)velocity.setLength(8);rig.position.addScaledVector(velocity,dt);if(rig.position.y<0)rig.position.y=0;if(grabbed){const p=new THREE.Vector3();hands[1].controller.getWorldPosition(p);grabbed.position.lerp(p,Math.min(1,dt*12));}}renderer.render(scene,camera);}
+renderer.setAnimationLoop(tick);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+renderer.xr.addEventListener('sessionstart',()=>status.textContent='VR connected. Push your hands against the map to move.');
+renderer.xr.addEventListener('sessionend',()=>status.textContent='VR session ended.');
+</script>
+</body></html>
