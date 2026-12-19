@@ -1,21 +1,18 @@
 extends Node3D
-## BE THE MONSTER - first playable foundation.
-## Desktop controls: WASD move, mouse look, E grab/release, F attack.
-## VR: XR controllers are detected when an OpenXR interface is active.
-## Online: Host/Join uses ENet; this is an early networking foundation.
+## BE THE MONSTER - prototype game shell.
+## Movement functions are intentionally retained as the existing desktop test controls.
 
 const PORT := 2456
 const MAX_PLAYERS := 8
 
-var players: Dictionary = {}
 var is_monster := false
 var grabbed_target: Node3D
 var yaw := 0.0
 var pitch := 0.0
 var move_speed := 5.0
 var gravity := 9.8
-var velocity := Vector3.ZERO
 var status_label: Label
+var lobby_label: Label
 var menu_root: Control
 var world_root: Node3D
 var local_body: CharacterBody3D
@@ -24,11 +21,16 @@ var xr_origin: XROrigin3D
 var xr_left: XRController3D
 var xr_right: XRController3D
 var mouse_captured := false
+var round_hud: Label
+var round_time := 300.0
 
 func _ready() -> void:
 	_build_ui()
 	_build_world()
 	_try_start_xr()
+	MatchManager.lobby_changed.connect(_on_lobby_changed)
+	MatchManager.match_changed.connect(_on_match_changed)
+	MatchManager.role_changed.connect(_on_role_changed)
 	set_process(true)
 	set_physics_process(true)
 
@@ -40,41 +42,52 @@ func _build_ui() -> void:
 	layer.add_child(menu_root)
 	var panel := PanelContainer.new()
 	panel.position = Vector2(30, 30)
-	panel.custom_minimum_size = Vector2(310, 320)
+	panel.custom_minimum_size = Vector2(360, 520)
 	menu_root.add_child(panel)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 10)
 	panel.add_child(column)
 	var title := Label.new()
 	title.text = "BE THE MONSTER"
 	title.add_theme_font_size_override("font_size", 28)
 	column.add_child(title)
 	var subtitle := Label.new()
-	subtitle.text = "VR HORROR • EARLY PLAYABLE BUILD"
+	subtitle.text = "VR HORROR • MULTIPLAYER PROTOTYPE"
 	column.add_child(subtitle)
-	_add_button(column, "Play as Monster", func(): _start_round(true))
-	_add_button(column, "Play as Survivor", func(): _start_round(false))
-	_add_button(column, "Host Online Match", _host_game)
-	_add_button(column, "Join Local Match", _join_game)
+	_add_button(column, "Play Test as Monster", func(): _start_round(true))
+	_add_button(column, "Play Test as Survivor", func(): _start_round(false))
+	_add_button(column, "Host Lobby", _host_game)
+	_add_button(column, "Join Local Host", _join_game)
+	_add_button(column, "Start Match (Host)", _start_network_match)
+	_add_button(column, "Return to Lobby", func(): MatchManager.return_to_lobby(); menu_root.visible = true)
+	_add_button(column, "Disconnect", func(): MatchManager.leave_game(); menu_root.visible = true)
+	lobby_label = Label.new()
+	lobby_label.text = "Not connected. Host a lobby or join a host."
+	lobby_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(lobby_label)
 	status_label = Label.new()
-	status_label.text = "Choose a mode. Online play is an early test."
+	status_label.text = "Backrooms is the planned launch map."
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(status_label)
 	var help := Label.new()
-	help.text = "WASD move • Mouse look • E grab/release • F attack • Esc free mouse"
+	help.text = "Desktop test: WASD move • Mouse look • E grab/release • F attack"
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(help)
+	round_hud = Label.new()
+	round_hud.position = Vector2(30, 25)
+	round_hud.add_theme_font_size_override("font_size", 24)
+	layer.add_child(round_hud)
 
 func _add_button(parent: VBoxContainer, caption: String, action: Callable) -> void:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size.y = 42
+	button.custom_minimum_size.y = 38
 	button.pressed.connect(action)
 	parent.add_child(button)
 
 func _build_world() -> void:
 	world_root = Node3D.new()
-	world_root.name = "Test_Arena"
+	world_root.name = "Temporary_Test_Arena"
 	add_child(world_root)
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
@@ -89,15 +102,14 @@ func _build_world() -> void:
 	light.rotation_degrees = Vector3(-48, -25, 0)
 	light.light_energy = 1.2
 	world_root.add_child(light)
-	_make_box("Floor", Vector3(0, -0.25, 0), Vector3(28, 0.5, 28), Color(0.12, 0.14, 0.17))
+	_make_box("TemporaryFloor", Vector3(0, -0.25, 0), Vector3(28, 0.5, 28), Color(0.12, 0.14, 0.17))
 	for x in [-14.0, 14.0]:
 		_make_box("Wall", Vector3(x, 2, 0), Vector3(0.5, 4, 28), Color(0.07, 0.09, 0.12))
 	for z in [-14.0, 14.0]:
 		_make_box("Wall", Vector3(0, 2, z), Vector3(28, 4, 0.5), Color(0.07, 0.09, 0.12))
 	_make_box("CenterPlatform", Vector3(0, 0.2, -5), Vector3(5, 0.4, 3), Color(0.22, 0.08, 0.09))
-	_make_survivor(Vector3(0, 0, -4))
-	_make_survivor(Vector3(4, 0, -7))
-	_make_survivor(Vector3(-4, 0, -8))
+	for p in [Vector3(0, 0, -4), Vector3(4, 0, -7), Vector3(-4, 0, -8)]:
+		_make_survivor(p)
 	_build_local_player()
 
 func _make_box(label: String, pos: Vector3, size: Vector3, color: Color) -> void:
@@ -164,7 +176,7 @@ func _build_local_player() -> void:
 func _try_start_xr() -> void:
 	var interface := XRServer.find_interface("OpenXR")
 	if interface and interface.is_initialized():
-		status_label.text = "OpenXR is active."
+		status_label.text = "OpenXR detected. VR controller setup still needs testing."
 		xr_origin = XROrigin3D.new()
 		xr_origin.name = "XROrigin3D"
 		world_root.add_child(xr_origin)
@@ -177,13 +189,12 @@ func _try_start_xr() -> void:
 		xr_right.tracker = "right_hand"
 		xr_origin.add_child(xr_right)
 	else:
-		status_label.text = "Desktop test mode. Enable OpenXR in Godot for Quest VR."
+		status_label.text = "Desktop test mode. OpenXR setup is still required for Quest."
 
 func _start_round(monster: bool) -> void:
 	is_monster = monster
 	menu_root.visible = false
-	local_body.visible = true
-	status_label.text = "You are the " + ("MONSTER" if monster else "SURVIVOR")
+	status_label.text = "Local test role: " + ("MONSTER" if monster else "SURVIVOR")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	mouse_captured = true
 	if monster:
@@ -198,33 +209,32 @@ func _attach_monster_model_if_present() -> void:
 			model.name = "MonsterModel"
 			local_body.add_child(model)
 			model.position = Vector3.ZERO
-			status_label.text = "Monster model loaded. Grip a survivor to grab."
 
 func _host_game() -> void:
-	var peer := ENetMultiplayerPeer.new()
-	var error := peer.create_server(PORT, MAX_PLAYERS)
-	if error != OK:
-		status_label.text = "Host failed: " + str(error)
-		return
-	multiplayer.multiplayer_peer = peer
-	multiplayer.peer_connected.connect(_on_peer_connected)
-	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	status_label.text = "Hosting on port " + str(PORT) + ". Share your network address with a friend."
+	var err: Error = MatchManager.host_game()
+	status_label.text = "Host result: " + str(err) + ". Share your public server address only after server hosting is configured."
 
 func _join_game() -> void:
-	var peer := ENetMultiplayerPeer.new()
-	var error := peer.create_client("127.0.0.1", PORT)
-	if error != OK:
-		status_label.text = "Join failed: " + str(error)
-		return
-	multiplayer.multiplayer_peer = peer
-	status_label.text = "Trying to join 127.0.0.1. Change the address in game.gd to join another host."
+	var err: Error = MatchManager.join_game("127.0.0.1")
+	status_label.text = "Join result: " + str(err) + ". Localhost only works on the same device."
 
-func _on_peer_connected(id: int) -> void:
-	status_label.text = "Player connected: " + str(id)
+func _start_network_match() -> void:
+	MatchManager.start_match()
 
-func _on_peer_disconnected(id: int) -> void:
-	status_label.text = "Player disconnected: " + str(id)
+func _on_lobby_changed(message: String) -> void:
+	lobby_label.text = message
+
+func _on_match_changed(message: String) -> void:
+	status_label.text = message
+	if MatchManager.current_phase == "round":
+		menu_root.visible = false
+		round_hud.text = MatchManager.current_map + " • " + MatchManager.get_local_role()
+
+func _on_role_changed(role: String) -> void:
+	is_monster = role == "Monster"
+	round_hud.text = MatchManager.current_map + " • " + role
+	if is_monster:
+		_attach_monster_model_if_present()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and not mouse_captured:
@@ -268,7 +278,7 @@ func _update_desktop_movement(delta: float) -> void:
 	local_body.velocity.x = direction.x * move_speed
 	local_body.velocity.z = direction.z * move_speed
 	if not local_body.is_on_floor():
-		local_body.velocity.y -= gravity * delta
+		local_body.velocity.y -= 9.8 * delta
 	else:
 		local_body.velocity.y = 0
 	local_body.move_and_slide()
@@ -289,7 +299,7 @@ func _toggle_grab() -> void:
 				nearest = candidate
 	if nearest:
 		grabbed_target = nearest
-		status_label.text = "Survivor grabbed. Press E to release, F for a stylized takedown."
+		status_label.text = "Survivor grabbed. Press E to release, F for a takedown."
 
 func _release_grab() -> void:
 	grabbed_target = null
@@ -298,22 +308,9 @@ func _release_grab() -> void:
 func _attack() -> void:
 	if not is_monster or not grabbed_target:
 		return
-	# Non-graphic placeholder: play the imported Kill animation when available.
-	var animation_player := _find_animation_player(local_body)
-	if animation_player and animation_player.has_animation("Kill"):
-		animation_player.play("Kill")
 	grabbed_target.queue_free()
 	grabbed_target = null
-	status_label.text = "Takedown! Survivor respawn placeholder."
-
-func _find_animation_player(root: Node) -> AnimationPlayer:
-	for child in root.get_children():
-		if child is AnimationPlayer:
-			return child
-		var found := _find_animation_player(child)
-		if found:
-			return found
-	return null
+	status_label.text = "Takedown test. Networked survivor elimination is not connected yet."
 
 func _update_vr_grab() -> void:
 	if not is_monster or not xr_right:
@@ -335,4 +332,4 @@ func _try_grab_near_hand(hand_position: Vector3) -> void:
 				nearest = candidate
 	if nearest:
 		grabbed_target = nearest
-		status_label.text = "Right-hand grab! Release grip to let go."
+		status_label.text = "Right-hand grab test. Release grip to let go."
