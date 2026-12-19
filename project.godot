@@ -5,6 +5,9 @@ config_version=5
 config/name="BE THE MONSTER"
 run/main_scene="res://scenes/main.tscn"
 
+[autoload]
+MatchManager="*res://scripts/match_manager.gd"
+
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720
