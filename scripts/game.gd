@@ -26,6 +26,19 @@ var round_time := 300.0
 var selected_monster_id := "grinner_gilla"
 var monster_model_instance: Node3D
 
+# Gorilla-style VR locomotion tuning.
+var vr_hand_radius := 0.16
+var vr_max_speed := 9.0
+var vr_gravity := 9.8
+var vr_ground_drag := 0.985
+var vr_air_drag := 0.995
+var previous_left_hand_pos := Vector3.ZERO
+var previous_right_hand_pos := Vector3.ZERO
+var left_hand_tracking_ready := false
+var right_hand_tracking_ready := false
+var left_hand_visual: MeshInstance3D
+var right_hand_visual: MeshInstance3D
+
 func _ready() -> void:
 	_build_ui()
 	_build_world()
@@ -198,21 +211,46 @@ func _build_local_player() -> void:
 
 func _try_start_xr() -> void:
 	var interface := XRServer.find_interface("OpenXR")
+	if interface and not interface.is_initialized():
+		interface.initialize()
 	if interface and interface.is_initialized():
-		status_label.text = "OpenXR detected. VR controller setup still needs testing."
+		get_viewport().use_xr = true
+		camera.current = false
 		xr_origin = XROrigin3D.new()
 		xr_origin.name = "XROrigin3D"
-		world_root.add_child(xr_origin)
+		local_body.add_child(xr_origin)
 		var camera_xr := XRCamera3D.new()
+		camera_xr.name = "XRCamera"
 		xr_origin.add_child(camera_xr)
 		xr_left = XRController3D.new()
-		xr_left.tracker = "left_hand"
+		xr_left.name = "LeftController"
+		xr_left.tracker = &"left_hand"
 		xr_origin.add_child(xr_left)
 		xr_right = XRController3D.new()
-		xr_right.tracker = "right_hand"
+		xr_right.name = "RightController"
+		xr_right.tracker = &"right_hand"
 		xr_origin.add_child(xr_right)
+		left_hand_visual = _make_vr_hand_visual(xr_left, "LeftHandBall")
+		right_hand_visual = _make_vr_hand_visual(xr_right, "RightHandBall")
+		status_label.text = "Quest VR ready: push your controller hands against the floor and walls to move."
 	else:
-		status_label.text = "Desktop test mode. OpenXR setup is still required for Quest."
+		status_label.text = "Desktop test mode. OpenXR is not initialized; enable the OpenXR plugin for Quest."
+		get_viewport().use_xr = false
+
+func _make_vr_hand_visual(controller: XRController3D, visual_name: String) -> MeshInstance3D:
+	var hand := MeshInstance3D.new()
+	hand.name = visual_name
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.11
+	sphere.height = 0.22
+	hand.mesh = sphere
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.15, 0.75, 1.0)
+	material.emission_enabled = true
+	material.emission = Color(0.04, 0.2, 0.35)
+	hand.material_override = material
+	controller.add_child(hand)
+	return hand
 
 func _start_round(monster: bool) -> void:
 	is_monster = monster
@@ -369,13 +407,68 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if not local_body or menu_root.visible:
 		return
-	if xr_origin and xr_origin.visible:
+	if xr_origin and xr_origin.visible and get_viewport().use_xr:
+		_update_vr_locomotion(delta)
 		_update_vr_grab()
 	else:
 		_update_desktop_movement(delta)
 	if grabbed_target and is_instance_valid(grabbed_target):
-		var hold_point := camera.global_position + (-camera.global_transform.basis.z * 1.25) + Vector3.DOWN * 0.15
-		grabbed_target.global_position = grabbed_target.global_position.lerp(hold_point, minf(1.0, delta * 12.0))
+		var hold_camera := camera
+		if get_viewport().use_xr and xr_origin:
+			hold_camera = xr_origin.get_node_or_null("XRCamera") as Camera3D
+		if hold_camera:
+			var hold_point := hold_camera.global_position + (-hold_camera.global_transform.basis.z * 1.25) + Vector3.DOWN * 0.15
+			grabbed_target.global_position = grabbed_target.global_position.lerp(hold_point, minf(1.0, delta * 12.0))
+
+func _vr_hand_touches_world(hand_position: Vector3) -> bool:
+	var sphere := SphereShape3D.new()
+	sphere.radius = vr_hand_radius
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = sphere
+	query.transform = Transform3D(Basis.IDENTITY, hand_position)
+	query.collision_mask = 1
+	query.collide_with_bodies = true
+	query.collide_with_areas = false
+	if local_body:
+		query.exclude = [local_body.get_rid()]
+	var space := get_world_3d().direct_space_state
+	return not space.intersect_shape(query, 8).is_empty()
+
+func _update_vr_locomotion(delta: float) -> void:
+	if not xr_left or not xr_right or delta <= 0.0:
+		return
+	var left_pos := xr_left.global_position
+	var right_pos := xr_right.global_position
+	var push_motion := Vector3.ZERO
+	if left_hand_tracking_ready and _vr_hand_touches_world(left_pos):
+		push_motion += previous_left_hand_pos - left_pos
+	if right_hand_tracking_ready and _vr_hand_touches_world(right_pos):
+		push_motion += previous_right_hand_pos - right_pos
+	previous_left_hand_pos = left_pos
+	previous_right_hand_pos = right_pos
+	left_hand_tracking_ready = true
+	right_hand_tracking_ready = true
+
+	# Moving a planted hand backward pushes the player's body forward.
+	if push_motion.length() > 0.0005:
+		local_body.velocity += push_motion / delta
+		var horizontal := Vector2(local_body.velocity.x, local_body.velocity.z)
+		if horizontal.length() > vr_max_speed:
+			horizontal = horizontal.normalized() * vr_max_speed
+			local_body.velocity.x = horizontal.x
+			local_body.velocity.z = horizontal.y
+		local_body.velocity.y = clampf(local_body.velocity.y, -vr_max_speed, vr_max_speed)
+
+	if not local_body.is_on_floor():
+		local_body.velocity.y -= vr_gravity * delta
+	else:
+		if local_body.velocity.y < 0.0:
+			local_body.velocity.y = 0.0
+		local_body.velocity.x *= vr_ground_drag
+		local_body.velocity.z *= vr_ground_drag
+	local_body.velocity.x *= vr_air_drag
+	local_body.velocity.z *= vr_air_drag
+	local_body.move_and_slide()
 
 func _update_desktop_movement(delta: float) -> void:
 	var input := Vector2(
