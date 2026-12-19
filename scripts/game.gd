@@ -87,27 +87,41 @@ func _add_button(parent: VBoxContainer, caption: String, action: Callable) -> vo
 
 func _build_world() -> void:
 	world_root = Node3D.new()
-	world_root.name = "Temporary_Test_Arena"
+	world_root.name = "GameWorld"
 	add_child(world_root)
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.018, 0.025, 0.04)
+	environment.background_color = Color(0.72, 0.68, 0.48)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.45, 0.5, 0.62)
-	environment.ambient_light_energy = 0.7
+	environment.ambient_light_color = Color(0.8, 0.78, 0.65)
+	environment.ambient_light_energy = 0.8
 	env.environment = environment
 	world_root.add_child(env)
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-48, -25, 0)
-	light.light_energy = 1.2
+	light.light_energy = 1.0
 	world_root.add_child(light)
-	_make_box("TemporaryFloor", Vector3(0, -0.25, 0), Vector3(28, 0.5, 28), Color(0.12, 0.14, 0.17))
-	for x in [-14.0, 14.0]:
-		_make_box("Wall", Vector3(x, 2, 0), Vector3(0.5, 4, 28), Color(0.07, 0.09, 0.12))
-	for z in [-14.0, 14.0]:
-		_make_box("Wall", Vector3(0, 2, z), Vector3(28, 4, 0.5), Color(0.07, 0.09, 0.12))
-	_make_box("CenterPlatform", Vector3(0, 0.2, -5), Vector3(5, 0.4, 3), Color(0.22, 0.08, 0.09))
+
+	var map_loaded := false
+	var map_path := "res://maps/original_backrooms.glb"
+	if ResourceLoader.exists(map_path):
+		var map_scene := load(map_path) as PackedScene
+		if map_scene:
+			var map_instance := map_scene.instantiate()
+			map_instance.name = "BackroomsMap"
+			world_root.add_child(map_instance)
+			map_loaded = true
+			status_label.text = "Backrooms map loaded."
+	if not map_loaded:
+		status_label.text = "Backrooms map file missing. Upload it to res://maps/original_backrooms.glb."
+		_make_box("TemporaryFloor", Vector3(0, -0.25, 0), Vector3(28, 0.5, 28), Color(0.12, 0.14, 0.17))
+		for x in [-14.0, 14.0]:
+			_make_box("Wall", Vector3(x, 2, 0), Vector3(0.5, 4, 28), Color(0.07, 0.09, 0.12))
+		for z in [-14.0, 14.0]:
+			_make_box("Wall", Vector3(0, 2, z), Vector3(28, 4, 0.5), Color(0.07, 0.09, 0.12))
+		_make_box("CenterPlatform", Vector3(0, 0.2, -5), Vector3(5, 0.4, 3), Color(0.22, 0.08, 0.09))
+
 	for p in [Vector3(0, 0, -4), Vector3(4, 0, -7), Vector3(-4, 0, -8)]:
 		_make_survivor(p)
 	_build_local_player()
