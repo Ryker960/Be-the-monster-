@@ -16,6 +16,3 @@ textures/default_filters/use_nearest_mipmap_filter=false
 
 [physics]
 3d/default_gravity=9.8
-
-[network]
-limits/debugger/max_chars_per秒=10000
