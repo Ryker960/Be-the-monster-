@@ -1,0 +1,21 @@
+; BE THE MONSTER - Godot 4 project
+config_version=5
+
+[application]
+config/name="BE THE MONSTER"
+run/main_scene="res://scenes/main.tscn"
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[rendering]
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/default_filters/use_nearest_mipmap_filter=false
+
+[physics]
+3d/default_gravity=9.8
+
+[network]
+limits/debugger/max_chars_per秒=10000
