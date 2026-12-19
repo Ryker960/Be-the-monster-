@@ -23,6 +23,8 @@ var xr_right: XRController3D
 var mouse_captured := false
 var round_hud: Label
 var round_time := 300.0
+var selected_monster_id := "grinner_gilla"
+var monster_model_instance: Node3D
 
 func _ready() -> void:
 	_build_ui()
@@ -56,6 +58,13 @@ func _build_ui() -> void:
 	column.add_child(subtitle)
 	_add_button(column, "Play Test as Monster", func(): _start_round(true))
 	_add_button(column, "Play Test as Survivor", func(): _start_round(false))
+	var monster_heading := Label.new()
+	monster_heading.text = "MONSTER SELECT"
+	monster_heading.add_theme_font_size_override("font_size", 18)
+	column.add_child(monster_heading)
+	_add_button(column, "Grinner Gilla — FREE", func(): _select_monster("grinner_gilla"))
+	_add_button(column, "Crush — LOCKED", func(): _select_monster("crush"))
+	_add_button(column, "Robot — LOCKED", func(): _select_monster("robot"))
 	_add_button(column, "Host Lobby", _host_game)
 	_add_button(column, "Join Local Host", _join_game)
 	_add_button(column, "Start Match (Host)", _start_network_match)
@@ -214,15 +223,104 @@ func _start_round(monster: bool) -> void:
 	if monster:
 		_attach_monster_model_if_present()
 
+func _select_monster(monster_id: String) -> void:
+	if monster_id != "grinner_gilla":
+		status_label.text = monster_id.capitalize() + " is locked. Grinner Gilla is the free starter monster."
+		return
+	selected_monster_id = monster_id
+	status_label.text = "Selected monster: Grinner Gilla."
+	if is_monster:
+		_attach_monster_model_if_present()
+
 func _attach_monster_model_if_present() -> void:
-	var model_path := "res://models/monster__rot.glb"
+	if not local_body:
+		return
+	if is_instance_valid(monster_model_instance):
+		monster_model_instance.queue_free()
+		monster_model_instance = null
+	if selected_monster_id == "robot":
+		monster_model_instance = _build_robot_model()
+		local_body.add_child(monster_model_instance)
+		status_label.text = "Robot selected. Original procedural Robot prototype loaded."
+		return
+	var model_path := "res://models/monster__grinner_gilla.glb"
+	if selected_monster_id == "crush":
+		model_path = "res://models/monster__crush.glb"
 	if ResourceLoader.exists(model_path):
 		var packed := load(model_path) as PackedScene
 		if packed:
-			var model := packed.instantiate()
-			model.name = "MonsterModel"
-			local_body.add_child(model)
-			model.position = Vector3.ZERO
+			monster_model_instance = packed.instantiate()
+			monster_model_instance.name = "MonsterModel"
+			local_body.add_child(monster_model_instance)
+			monster_model_instance.position = Vector3.ZERO
+			_play_monster_animation("Idle")
+			return
+	status_label.text = "Missing monster model: " + model_path + ". Upload the GLB to the models folder."
+
+func _play_monster_animation(animation_name: String) -> void:
+	if not is_instance_valid(monster_model_instance):
+		return
+	var players := monster_model_instance.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		return
+	var player := players[0] as AnimationPlayer
+	if player and player.has_animation(animation_name):
+		player.play(animation_name)
+
+func _build_robot_model() -> Node3D:
+	var root := Node3D.new()
+	root.name = "OriginalRobotMonster"
+	var steel := Color(0.16, 0.19, 0.23)
+	var dark := Color(0.045, 0.055, 0.07)
+	var red := Color(0.95, 0.035, 0.025)
+	_make_robot_part(root, "Torso", Vector3(0, 1.05, 0), Vector3(0.85, 1.0, 0.48), steel)
+	_make_robot_part(root, "Head", Vector3(0, 1.82, -0.02), Vector3(0.62, 0.52, 0.52), dark)
+	_make_robot_part(root, "Jaw", Vector3(0, 1.58, -0.3), Vector3(0.48, 0.16, 0.16), steel)
+	_make_robot_part(root, "LeftEye", Vector3(-0.16, 1.88, -0.29), Vector3(0.11, 0.09, 0.035), red)
+	_make_robot_part(root, "RightEye", Vector3(0.16, 1.88, -0.29), Vector3(0.11, 0.09, 0.035), red)
+	_make_robot_part(root, "LeftArm", Vector3(-0.62, 1.15, 0), Vector3(0.28, 0.9, 0.3), dark)
+	_make_robot_part(root, "RightArm", Vector3(0.62, 1.15, 0), Vector3(0.28, 0.9, 0.3), dark)
+	_make_robot_part(root, "LeftLeg", Vector3(-0.24, 0.35, 0), Vector3(0.3, 0.7, 0.36), dark)
+	_make_robot_part(root, "RightLeg", Vector3(0.24, 0.35, 0), Vector3(0.3, 0.7, 0.36), dark)
+	var saw := MeshInstance3D.new()
+	saw.name = "BuiltInSaw"
+	var wheel := CylinderMesh.new()
+	wheel.top_radius = 0.34
+	wheel.bottom_radius = 0.34
+	wheel.height = 0.12
+	saw.mesh = wheel
+	var saw_mat := StandardMaterial3D.new()
+	saw_mat.albedo_color = Color(0.48, 0.52, 0.56)
+	saw_mat.metallic = 0.85
+	saw_mat.roughness = 0.25
+	saw.material_override = saw_mat
+	saw.position = Vector3(0.78, 0.92, -0.05)
+	saw.rotation_degrees.z = 90
+	root.add_child(saw)
+	for i in range(10):
+		var tooth := MeshInstance3D.new()
+		var tooth_mesh := BoxMesh.new()
+		tooth_mesh.size = Vector3(0.11, 0.09, 0.15)
+		tooth.mesh = tooth_mesh
+		tooth.material_override = saw_mat
+		var angle := TAU * float(i) / 10.0
+		tooth.position = Vector3(0.78 + cos(angle) * 0.34, 0.92 + sin(angle) * 0.34, -0.05)
+		root.add_child(tooth)
+	return root
+
+func _make_robot_part(parent: Node3D, part_name: String, part_position: Vector3, part_size: Vector3, part_color: Color) -> void:
+	var part := MeshInstance3D.new()
+	part.name = part_name
+	var mesh := BoxMesh.new()
+	mesh.size = part_size
+	part.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = part_color
+	material.metallic = 0.7
+	material.roughness = 0.4
+	part.material_override = material
+	part.position = part_position
+	parent.add_child(part)
 
 func _host_game() -> void:
 	var err: Error = MatchManager.host_game()
@@ -322,9 +420,17 @@ func _release_grab() -> void:
 func _attack() -> void:
 	if not is_monster or not grabbed_target:
 		return
+	if selected_monster_id == "crush":
+		_play_monster_animation("Kill")
+		status_label.text = "Crush: Hammer Smash! Stylized takedown effect."
+	elif selected_monster_id == "robot":
+		status_label.text = "Robot: Rippersaw! Stylized saw takedown effect."
+	else:
+		_play_monster_animation("Kill")
+		status_label.text = "Grinner Gilla takedown!"
 	grabbed_target.queue_free()
 	grabbed_target = null
-	status_label.text = "Takedown test. Networked survivor elimination is not connected yet."
+	status_label.text += " Networked elimination still needs multiplayer syncing."
 
 func _update_vr_grab() -> void:
 	if not is_monster or not xr_right:
