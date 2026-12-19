@@ -44,7 +44,7 @@ func _build_ui() -> void:
 	layer.add_child(menu_root)
 	var panel := PanelContainer.new()
 	panel.position = Vector2(30, 30)
-	panel.custom_minimum_size = Vector2(360, 520)
+	panel.custom_minimum_size = Vector2(360, 640)
 	menu_root.add_child(panel)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
