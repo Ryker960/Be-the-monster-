@@ -1,31 +1,35 @@
 # BE THE MONSTER
 
-A Godot 4 mobile-renderer starter project for a Quest-focused multiplayer horror game.
+Godot 4 starter project for a Quest-focused multiplayer horror game.
 
-## Included in this first build
-- A simple 3D test arena with placeholder survivor targets.
-- Monster and survivor mode buttons.
-- Desktop test controls: WASD, mouse look, E to grab/release, F for a non-graphic takedown placeholder.
-- Initial ENet host/join code (local test only; internet matchmaking, relay/NAT traversal, and player replication are not implemented yet).
-- OpenXR node setup when an initialized OpenXR interface is available.
+## Current prototype systems
+- Main menu with local test role buttons.
+- Host lobby using ENet and a local-host join button.
+- Server-side player list and role assignment when the host starts a match.
+- One-map match setup: Backrooms (the map asset still needs to be uploaded into the project).
+- Five-minute round timer and basic round-result state.
+- Basic survivor caught/escaped state functions in the match manager.
+- Temporary test arena and placeholder survivor dummies.
+- Existing desktop movement test controls are retained; movement is not considered finished.
+- Early OpenXR node setup only; Quest controller setup and export are not verified.
 
-## Import into Godot
-1. Download this repository as a ZIP from GitHub.
-2. Extract it.
-3. In Godot 4, choose **Import** and select the extracted folder's `project.godot`.
-4. Open the project and press **Run**.
+## Import
+1. Download this repository as a ZIP and extract it.
+2. In Godot 4, choose Import and select the extracted `project.godot`.
+3. Open the project and press Run.
 
-## Add the monster model
-Create a `models` folder in the project and copy your `monster__rot.glb` into it. The game looks for `res://models/monster__rot.glb` when starting Monster mode. Keep the original rig and animation names intact.
+## Required assets
+The Backrooms GLB is not in this repository yet. Upload `original_backrooms.glb` into a `maps` folder, then the project can be updated to load it as the actual level.
+The monster GLB is also not in the repository yet. Upload `monster__rot.glb` into `models/monster__rot.glb`.
 
-## Quest / OpenXR
-This repository is a starter, not yet a complete Quest-ready VR export. Install/enable Godot's OpenXR support, configure the Android export template and Quest export settings, and test on-device. VR controller profiles, left/right hand grabbing, comfort settings, and full VR locomotion still need implementation and device testing.
-
-## Multiplayer status
-The Host/Join buttons currently provide an ENet connection foundation. Join currently targets `127.0.0.1` for local testing. A real online game still needs a configurable server address, replicated player scenes/state, lobby/role assignment, disconnect handling, and a reachable dedicated server or relay.
-
-## Current prototype limitations
-- Survivor figures are test dummies, not networked human player avatars.
-- Grab/takedown interactions are local prototype behavior only.
-- The attack is represented by a non-graphic takedown placeholder; no anatomical dismemberment system is included.
-- The included model is not stored in this repository yet; add it using the instructions above.
+## Important limitations
+This is still an untested prototype, not a finished multiplayer game.
+- ENet hosting is only a connection foundation. The current Join button connects to `127.0.0.1`, which only works for a host on the same device. Public internet matchmaking, NAT traversal/relay, and dedicated hosting are not included.
+- Player names and role assignment are synchronized, but player avatar spawning and player movement replication are not implemented.
+- The survivor figures are local test dummies, not connected human player avatars.
+- Grab and takedown interactions are local test behavior and are not yet synchronized to other players.
+- Escape/caught functions exist in the match manager but are not yet connected to in-world survivor objectives or a complete round UI.
+- Map voting is intentionally omitted while Backrooms is the only map.
+- The GLB map and monster model must be uploaded and then wired into the scene.
+- OpenXR controller profiles, full Quest setup, Android export, and on-device testing remain to be done.
+- No Godot runtime/editor test has been performed on this code yet.
